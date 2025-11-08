@@ -1,69 +1,94 @@
-export class ReportGenerator {
+class ReportGenerator {
   constructor(database) {
     this.db = database;
   }
 
-  /**
-   * Gera um relatório de itens baseado no tipo e no usuário.
-   * - Admins veem tudo.
-   * - Users comuns só veem itens com valor <= 500.
-   */
+  // Constantes para evitar números mágicos
+  static ADMIN_PRIORITY_THRESHOLD = 1000;
+  static USER_MAX_VALUE = 500;
+
   generateReport(reportType, user, items) {
-    let report = '';
+    this.validateInputs(reportType, user, items);
+
+    const header = this.buildHeader(reportType, user);
+    const { body, total } = this.buildBody(reportType, user, items);
+    const footer = this.buildFooter(reportType, total);
+
+    return `${header}${body}${footer}`.trim();
+  }
+
+  validateInputs(reportType, user, items) {
+    if (!["CSV", "HTML"].includes(reportType)) {
+      throw new Error(`Unsupported report type: ${reportType}`);
+    }
+    if (!user || !user.role || !user.name) {
+      throw new Error("Invalid user");
+    }
+    if (!Array.isArray(items)) {
+      throw new Error("Items must be an array");
+    }
+  }
+
+  buildHeader(reportType, user) {
+    const headers = {
+      CSV: () => "ID,NOME,VALOR,USUARIO\n",
+      HTML: () =>
+        `<html><body>
+<h1>Relatório</h1>
+<h2>Usuário: ${user.name}</h2>
+<table>
+<tr><th>ID</th><th>Nome</th><th>Valor</th></tr>\n`,
+    };
+    return headers[reportType]();
+  }
+
+  buildBody(reportType, user, items) {
+    let body = "";
     let total = 0;
 
-    // --- Seção do Cabeçalho ---
-    if (reportType === 'CSV') {
-      report += 'ID,NOME,VALOR,USUARIO\n';
-    } else if (reportType === 'HTML') {
-      report += '<html><body>\n';
-      report += '<h1>Relatório</h1>\n';
-      report += `<h2>Usuário: ${user.name}</h2>\n`;
-      report += '<table>\n';
-      report += '<tr><th>ID</th><th>Nome</th><th>Valor</th></tr>\n';
+    const visibleItems =
+      user.role === "ADMIN"
+        ? this.applyAdminLogic(items)
+        : this.applyUserLogic(items);
+
+    for (const item of visibleItems) {
+      body += this.renderItemRow(item, user, reportType);
+      total += item.value;
     }
 
-    // --- Seção do Corpo (Alta Complexidade) ---
-    for (const item of items) {
-      if (user.role === 'ADMIN') {
-        // Admins veem todos os itens
-        if (item.value > 1000) {
-          // Lógica bônus para admins
-          item.priority = true;
-        }
+    return { body, total };
+  }
 
-        if (reportType === 'CSV') {
-          report += `${item.id},${item.name},${item.value},${user.name}\n`;
-          total += item.value;
-        } else if (reportType === 'HTML') {
-          const style = item.priority ? 'style="font-weight:bold;"' : '';
-          report += `<tr ${style}><td>${item.id}</td><td>${item.name}</td><td>${item.value}</td></tr>\n`;
-          total += item.value;
-        }
-      } else if (user.role === 'USER') {
-        // Users comuns só veem itens de valor baixo
-        if (item.value <= 500) {
-          if (reportType === 'CSV') {
-            report += `${item.id},${item.name},${item.value},${user.name}\n`;
-            total += item.value;
-          } else if (reportType === 'HTML') {
-            report += `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.value}</td></tr>\n`;
-            total += item.value;
-          }
-        }
+  applyAdminLogic(items) {
+    return items.map((item) => {
+      if (item.value > ReportGenerator.ADMIN_PRIORITY_THRESHOLD) {
+        return { ...item, priority: true };
       }
-    }
+      return { ...item, priority: false };
+    });
+  }
 
-    // --- Seção do Rodapé ---
-    if (reportType === 'CSV') {
-      report += '\nTotal,,\n';
-      report += `${total},,\n`;
-    } else if (reportType === 'HTML') {
-      report += '</table>\n';
-      report += `<h3>Total: ${total}</h3>\n`;
-      report += '</body></html>\n';
-    }
+  applyUserLogic(items) {
+    return items.filter((i) => i.value <= ReportGenerator.USER_MAX_VALUE);
+  }
 
-    return report.trim();
+  renderItemRow(item, user, reportType) {
+    const renderers = {
+      CSV: () => `${item.id},${item.name},${item.value},${user.name}\n`,
+      HTML: () => {
+        const styleAttr = item.priority ? ' style="font-weight:bold;"' : "";
+        return `<tr${styleAttr}><td>${item.id}</td><td>${item.name}</td><td>${item.value}</td></tr>`;
+      },
+    };
+    return renderers[reportType]();
+  }
+
+  buildFooter(reportType, total) {
+    const footers = {
+      CSV: () => `\nTotal,,\n${total},,\n`,
+      HTML: () => `</table>\n<h3>Total: ${total}</h3>\n</body></html>\n`,
+    };
+    return footers[reportType]();
   }
 }
+module.exports = { ReportGenerator };
